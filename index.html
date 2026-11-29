@@ -1,2 +1,289 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hasan's Juice Corner | Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f4;font-family:Arial,sans-serif;color:#20332a}
+header{background:#087b4b;color:white;padding:20px}
+header h2{margin:0}
+main{max-width:850px;margin:22px auto;padding:12px}
+.card{background:white;padding:20px;border-radius:14px;margin-bottom:16px;box-shadow:0 2px 12px #0000000d}
+input,select{width:100%;padding:13px;margin:8px 0;border:1px solid #ddd;border-radius:8px;font-size:15px}
+button{border:0;padding:12px 16px;border-radius:8px;background:#087b4b;color:white;font-weight:bold;cursor:pointer;margin:4px}
+button.cancel{background:#d93636}
+button.gray{background:#66736c}
+.hidden{display:none}
+.muted{color:#718078;font-size:13px}
+.item{padding:10px 0;border-bottom:1px solid #eee}
+.status{font-weight:bold;color:#087b4b}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+h3{margin-top:0}
+</style>
+</head>
+<body>
+
+<header>
+<h2>🥤 Hasan's Juice Corner</h2>
+<p>Admin Dashboard</p>
+</header>
+
+<main>
+<section id="loginBox" class="card">
+<h3>🔐 Admin Login</h3>
+<input id="email" type="email" placeholder="Admin Email">
+<input id="password" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+<p id="loginMsg" class="muted"></p>
+</section>
+
+<section id="dashboard" class="hidden">
+<div class="card top">
+<div>
+<h3>📦 Order Management</h3>
+<p id="welcome" class="muted"></p>
+</div>
+<div>
+<button onclick="loadOrders()">Refresh</button>
+<button class="gray" onclick="logout()">Logout</button>
+</div>
+</div>
+
+<div class="card">
+<input id="search" placeholder="Search by order number or customer name..." oninput="renderOrders()">
+<select id="filter" onchange="renderOrders()">
+<option value="all">All Orders</option>
+<option value="pending">Pending</option>
+<option value="confirmed">Confirmed</option>
+<option value="preparing">Preparing</option>
+<option value="completed">Completed</option>
+<option value="cancelled">Cancelled</option>
+</select>
+<p id="count" class="muted"></p>
+</div>
+
+<div id="orders"></div>
+</section>
+</main>
+
+<script>
 const SUPABASE_URL = "https://oanxbfiqapfvyhnvfthh.supabase.co";
-const SUPABASE_KEY="sb_publishable_cbxCggS5KycwrU0FadPnQQ_H_t7G22I";
+
+// এখানে নিজের Publishable Key বসাবে
+const SUPABASE_KEY ="sb_publishable_cbxCggS5KycwrU0FadPnQQ_H_t7G22I";
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let allOrders = [];
+
+function safe(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",
+    '"':"&quot;","'":"&#39;"
+  })[c]);
+}
+
+function money(value) {
+  return "৳" + Number(value || 0).toFixed(0);
+}
+
+async function login() {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  const msg = document.getElementById("loginMsg");
+
+  msg.textContent = "Logging in...";
+
+  const {data,error} = await db.auth.signInWithPassword({
+    email,password
+  });
+
+  if(error) {
+    msg.textContent = error.message;
+    return;
+  }
+
+  document.getElementById("loginBox").classList.add("hidden");
+  document.getElementById("dashboard").classList.remove("hidden");
+  document.getElementById("welcome").textContent =
+    "Logged in as " + data.user.email;
+
+  loadOrders();
+}
+
+async function logout() {
+  await db.auth.signOut();
+  allOrders = [];
+  document.getElementById("dashboard").classList.add("hidden");
+  document.getElementById("loginBox").classList.remove("hidden");
+}
+
+async function loadOrders() {
+  const box = document.getElementById("orders");
+  box.innerHTML = "<div class='card'>Loading orders...</div>";
+
+  const {data:orders,error} = await db
+    .from("orders")
+    .select("*");
+
+  if(error) {
+    box.innerHTML = "<div class='card'>Error: "+safe(error.message)+"</div>";
+    return;
+  }
+
+  if(!orders || orders.length === 0) {
+    allOrders = [];
+    renderOrders();
+    return;
+  }
+
+  const ids = orders.map(o => o.id);
+
+  const {data:items,error:itemError} = await db
+    .from("order_items")
+    .select("*")
+    .in("order_id",ids);
+
+  if(itemError) {
+    box.innerHTML = "<div class='card'>Item Error: "+safe(itemError.message)+"</div>";
+    return;
+  }
+
+  allOrders = orders.map(o => ({
+    ...o,
+    items: (items || []).filter(i => i.order_id === o.id)
+  }));
+
+  allOrders.sort((a,b) =>
+    String(b.created_at || "").localeCompare(String(a.created_at || ""))
+  );
+
+  renderOrders();
+}
+
+function renderOrders() {
+  const box = document.getElementById("orders");
+  const filter = document.getElementById("filter").value;
+  const search = document.getElementById("search").value.toLowerCase();
+
+  const list = allOrders.filter(o => {
+    const statusMatch = filter === "all" || o.status === filter;
+    const searchMatch =
+      String(o.order_no || "").toLowerCase().includes(search) ||
+      String(o.customer_name || "").toLowerCase().includes(search);
+    return statusMatch && searchMatch;
+  });
+
+  document.getElementById("count").textContent =
+    "Showing " + list.length + " orders";
+
+  if(!list.length) {
+    box.innerHTML = "<div class='card'>No orders found.</div>";
+    return;
+  }
+
+  box.innerHTML = list.map(o => `
+    <div class="card">
+      <div class="top">
+        <h3>${safe(o.order_no)}</h3>
+        <span class="status">${safe(o.status)}</span>
+      </div>
+
+      <p><b>Customer:</b> ${safe(o.customer_name)}</p>
+      <p><b>Phone:</b> ${safe(o.phone)}</p>
+      <p><b>Address:</b> ${safe(o.address)}</p>
+      <p><b>Note:</b> ${safe(o.note || "None")}</p>
+
+      <h4>🛒 Products</h4>
+      ${o.items.map(i => `
+        <div class="item">
+          ${safe(i.product_name)}
+          × ${safe(i.quantity)}
+          — ${money(i.line_total)}
+        </div>
+      `).join("")}
+
+      <p>Subtotal: ${money(o.subtotal)}</p>
+      <p>Delivery Fee: ${money(o.delivery_fee)}</p>
+      <h3>Total: ${money(o.total_amount)}</h3>
+
+      <label>Change Status</label>
+      <select id="status-${safe(o.id)}"
+        ${["cancelled","completed"].includes(o.status) ? "disabled" : ""}>
+        <option value="pending" ${o.status==="pending"?"selected":""}>Pending</option>
+        <option value="confirmed" ${o.status==="confirmed"?"selected":""}>Confirmed</option>
+        <option value="preparing" ${o.status==="preparing"?"selected":""}>Preparing</option>
+        <option value="completed" ${o.status==="completed"?"selected":""}>Completed</option>
+        <option value="cancelled" ${o.status==="cancelled"?"selected":""}>Cancelled</option>
+      </select>
+
+      <button onclick="updateStatus('${safe(o.id)}')"
+        ${["cancelled","completed"].includes(o.status) ? "disabled" : ""}>
+        Update Status
+      </button>
+
+      <button class="cancel"
+        onclick="cancelOrder('${safe(o.id)}')"
+        ${["cancelled","completed"].includes(o.status) ? "disabled" : ""}>
+        Cancel Order
+      </button>
+    </div>
+  `).join("");
+}
+
+async function updateStatus(id) {
+  const status = document.getElementById("status-"+id).value;
+
+  if(!confirm("Change order status to "+status+"?")) return;
+
+  const {error} = await db
+    .from("orders")
+    .update({status})
+    .eq("id",id);
+
+  if(error) {
+    alert("Update failed: "+error.message);
+    return;
+  }
+
+  alert("Order status updated!");
+  loadOrders();
+}
+
+async function cancelOrder(id) {
+  if(!confirm("Are you sure you want to cancel this order?")) return;
+
+  const {error} = await db
+    .from("orders")
+    .update({status:"cancelled"})
+    .eq("id",id);
+
+  if(error) {
+    alert("Cancel failed: "+error.message);
+    return;
+  }
+
+  alert("Order cancelled!");
+  loadOrders();
+}
+
+async function checkSession() {
+  const {data} = await db.auth.getSession();
+
+  if(data.session) {
+    document.getElementById("loginBox").classList.add("hidden");
+    document.getElementById("dashboard").classList.remove("hidden");
+    document.getElementById("welcome").textContent =
+      "Logged in as " + data.session.user.email;
+    loadOrders();
+  }
+}
+
+checkSession();
+</script>
+</body>
+</html>
