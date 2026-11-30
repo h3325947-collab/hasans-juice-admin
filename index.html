@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -38,6 +37,7 @@ h3{margin-top:0}
 .danger{color:#c22}
 .setting-group{padding:14px 0;border-bottom:1px solid #eee}
 .setting-group:last-child{border-bottom:0}
+.order-datetime{background:#f1f7f3;border-radius:9px;padding:10px 12px;margin:10px 0;color:#385b48;font-size:14px;line-height:1.7}
 @media(max-width:520px){
 .product{align-items:flex-start}
 .product img{width:62px;height:62px}
@@ -143,7 +143,6 @@ h3{margin-top:0}
 </div>
 </section>
 
-<!-- SETTINGS -->
 <section id="settingsSection" class="hidden">
 <div class="card">
 <h3>⚙️ Website Settings</h3>
@@ -202,6 +201,18 @@ return String(v??"").replace(/[&<>"']/g,c=>({
 })[c]);
 }
 function money(v){return "৳"+Number(v||0).toFixed(0)}
+
+// Format Supabase timestamp in Bangladesh time (Asia/Dhaka).
+function formatOrderDateTime(value){
+if(!value)return {date:"Not available",time:"Not available"};
+const d=new Date(value);
+if(Number.isNaN(d.getTime()))return {date:"Not available",time:"Not available"};
+const options={timeZone:"Asia/Dhaka"};
+return {
+date:new Intl.DateTimeFormat("en-GB",{...options,day:"2-digit",month:"short",year:"numeric"}).format(d),
+time:new Intl.DateTimeFormat("en-US",{...options,hour:"2-digit",minute:"2-digit",hour12:true}).format(d)
+};
+}
 
 async function login(){
 const email=document.getElementById("email").value.trim();
@@ -273,9 +284,15 @@ return statusMatch&&searchMatch;
 });
 document.getElementById("count").textContent="Showing "+list.length+" orders";
 if(!list.length){box.innerHTML="<div class='card'>No orders found.</div>";return;}
-box.innerHTML=list.map(o=>`
+box.innerHTML=list.map(o=>{
+const dt=formatOrderDateTime(o.created_at);
+return `
 <div class="card">
 <div class="top"><h3>${safe(o.order_no)}</h3><span class="status">${safe(o.status)}</span></div>
+<div class="order-datetime">
+<div>📅 <b>Order Date:</b> ${safe(dt.date)}</div>
+<div>🕒 <b>Order Time:</b> ${safe(dt.time)} <span class="muted">(Bangladesh Time)</span></div>
+</div>
 <p><b>Customer:</b> ${safe(o.customer_name)}</p>
 <p><b>Phone:</b> ${safe(o.phone)}</p>
 <p><b>Address:</b> ${safe(o.address)}</p>
@@ -291,7 +308,8 @@ ${["pending","confirmed","preparing","completed","cancelled"].map(s=>`<option va
 </select>
 <button onclick="updateStatus('${safe(o.id)}')" ${["cancelled","completed"].includes(o.status)?"disabled":""}>Update Status</button>
 <button class="cancel" onclick="cancelOrder('${safe(o.id)}')" ${["cancelled","completed"].includes(o.status)?"disabled":""}>Cancel Order</button>
-</div>`).join("");
+</div>`;
+}).join("");
 }
 
 async function updateStatus(id){
