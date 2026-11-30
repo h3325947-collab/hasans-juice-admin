@@ -33,9 +33,16 @@ h3{margin-top:0}
 .product-info{flex:1;min-width:0}
 .product-info p{margin:5px 0}
 .preview{width:110px;height:110px;object-fit:cover;border-radius:10px;display:none;margin:8px 0}
+.setting-preview{width:100%;max-width:300px;max-height:160px;object-fit:contain;border:1px solid #eee;border-radius:10px;padding:5px;display:none;margin:8px 0}
 .msg{padding:10px;border-radius:8px;background:#edf6ef;margin:10px 0;font-size:14px}
 .danger{color:#c22}
-@media(max-width:520px){.product{align-items:flex-start}.product img{width:62px;height:62px}.product button{padding:9px;font-size:12px}}
+.setting-group{padding:14px 0;border-bottom:1px solid #eee}
+.setting-group:last-child{border-bottom:0}
+@media(max-width:520px){
+.product{align-items:flex-start}
+.product img{width:62px;height:62px}
+.product button{padding:9px;font-size:12px}
+}
 </style>
 </head>
 <body>
@@ -68,6 +75,7 @@ h3{margin-top:0}
 <div class="tabs">
 <button id="ordersTab" class="active" onclick="showTab('orders')">📦 Orders</button>
 <button id="productsTab" onclick="showTab('products')">🥤 Products</button>
+<button id="settingsTab" onclick="showTab('settings')">⚙️ Settings</button>
 </div>
 
 <section id="ordersSection">
@@ -134,6 +142,43 @@ h3{margin-top:0}
 <div id="productList">Loading products...</div>
 </div>
 </section>
+
+<!-- SETTINGS -->
+<section id="settingsSection" class="hidden">
+<div class="card">
+<h3>⚙️ Website Settings</h3>
+<p class="muted">Manage your website logo, banner and delivery charges from here.</p>
+
+<div class="setting-group">
+<h3>🖼️ Website Logo</h3>
+<p class="muted">Upload your shop logo (JPG, PNG or WEBP).</p>
+<img id="logoPreview" class="setting-preview" alt="Logo preview">
+<input id="logoFile" type="file" accept="image/jpeg,image/png,image/webp">
+</div>
+
+<div class="setting-group">
+<h3>🎨 Website Banner</h3>
+<p class="muted">Upload the banner image for your customer website.</p>
+<img id="bannerPreview" class="setting-preview" alt="Banner preview">
+<input id="bannerFile" type="file" accept="image/jpeg,image/png,image/webp">
+</div>
+
+<div class="setting-group">
+<h3>🚚 Delivery Charge</h3>
+<label class="muted">Delivery Charge (৳)</label>
+<input id="deliveryFee" type="number" min="0" step="0.01" placeholder="20">
+
+<label class="muted">Free Delivery Minimum Order (৳)</label>
+<input id="freeMinimum" type="number" min="0" step="0.01" placeholder="800">
+<p class="muted">Example: If the minimum is 800, orders of ৳800 or more will have free delivery.</p>
+</div>
+
+<p id="settingsMsg" class="muted"></p>
+<button id="saveSettingsBtn" onclick="saveSettings()">💾 Save Settings</button>
+<button class="gray" onclick="loadSettings()">↻ Reload Settings</button>
+</div>
+</section>
+
 </section>
 </main>
 
@@ -149,6 +194,7 @@ let allProducts=[];
 let editingId=null;
 let currentImage="";
 let selectedFile=null;
+let currentSettings={logo_url:null,banner_url:null};
 
 function safe(v){
 return String(v??"").replace(/[&<>"']/g,c=>({
@@ -190,11 +236,17 @@ if(data.session) await openDashboard(data.session.user.email);
 function showTab(tab){
 document.getElementById("ordersSection").classList.toggle("hidden",tab!=="orders");
 document.getElementById("productsSection").classList.toggle("hidden",tab!=="products");
+document.getElementById("settingsSection").classList.toggle("hidden",tab!=="settings");
+
 document.getElementById("ordersTab").classList.toggle("active",tab==="orders");
 document.getElementById("productsTab").classList.toggle("active",tab==="products");
+document.getElementById("settingsTab").classList.toggle("active",tab==="settings");
+
 if(tab==="products")loadProducts();
+if(tab==="settings")loadSettings();
 }
 
+// ORDERS
 async function loadOrders(){
 const box=document.getElementById("orders");
 box.innerHTML="<div class='card'>Loading orders...</div>";
@@ -259,8 +311,7 @@ alert("Order cancelled!");
 loadOrders();
 }
 
-// Assign menu keys to the 12 older products that have NULL menu_key.
-// Existing menu keys 1-10 are never changed.
+// PRODUCTS
 async function ensureMenuKeys(){
 const {data,error}=await db.from("products").select("id,menu_key").order("menu_key",{ascending:false,nullsFirst:false}).limit(1000);
 if(error)throw error;
@@ -415,6 +466,149 @@ if(!confirm("Are you sure you want to "+action+"?"))return;
 const {error}=await db.from("products").update({is_available:available}).eq("id",id);
 if(error){alert("Update failed: "+error.message);return;}
 loadProducts();
+}
+
+// SETTINGS
+async function loadSettings(){
+const msg=document.getElementById("settingsMsg");
+msg.textContent="Loading settings...";
+
+try{
+const {data,error}=await db.from("site_settings")
+.select("*").eq("id",1).maybeSingle();
+
+if(error)throw error;
+if(!data)throw new Error("Settings row not found.");
+
+currentSettings={
+logo_url:data.logo_url||null,
+banner_url:data.banner_url||null
+};
+
+document.getElementById("deliveryFee").value=data.delivery_fee??20;
+document.getElementById("freeMinimum").value=data.free_delivery_minimum??800;
+
+setPreview("logoPreview",currentSettings.logo_url);
+setPreview("bannerPreview",currentSettings.banner_url);
+
+document.getElementById("logoFile").value="";
+document.getElementById("bannerFile").value="";
+msg.textContent="Settings loaded successfully.";
+}catch(e){
+msg.textContent="Error loading settings: "+e.message;
+}
+}
+
+function setPreview(id,url){
+const img=document.getElementById(id);
+if(url){
+img.src=url;
+img.style.display="block";
+}else{
+img.removeAttribute("src");
+img.style.display="none";
+}
+}
+
+function previewSettingFile(inputId,previewId){
+const file=document.getElementById(inputId).files[0];
+if(!file)return;
+const preview=document.getElementById(previewId);
+preview.src=URL.createObjectURL(file);
+preview.style.display="block";
+}
+
+document.getElementById("logoFile").addEventListener("change",()=>{
+previewSettingFile("logoFile","logoPreview");
+});
+
+document.getElementById("bannerFile").addEventListener("change",()=>{
+previewSettingFile("bannerFile","bannerPreview");
+});
+
+async function uploadSettingImage(file,folder){
+if(!file)return null;
+
+if(!["image/jpeg","image/png","image/webp"].includes(file.type)){
+throw new Error("Use JPG, PNG or WEBP images.");
+}
+if(file.size>5*1024*1024){
+throw new Error("Each image must be smaller than 5 MB.");
+}
+
+const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";
+const path="settings/"+folder+"-"+crypto.randomUUID()+"."+ext;
+
+const {error}=await db.storage.from(BUCKET).upload(path,file,{
+contentType:file.type,
+upsert:false
+});
+if(error)throw error;
+
+const {data}=db.storage.from(BUCKET).getPublicUrl(path);
+return data.publicUrl;
+}
+
+async function saveSettings(){
+const msg=document.getElementById("settingsMsg");
+const btn=document.getElementById("saveSettingsBtn");
+
+const deliveryFee=Number(document.getElementById("deliveryFee").value);
+const freeMinimum=Number(document.getElementById("freeMinimum").value);
+
+if(!Number.isFinite(deliveryFee)||deliveryFee<0){
+msg.textContent="Enter a valid delivery charge.";
+return;
+}
+if(!Number.isFinite(freeMinimum)||freeMinimum<0){
+msg.textContent="Enter a valid free delivery minimum.";
+return;
+}
+
+const logoFile=document.getElementById("logoFile").files[0]||null;
+const bannerFile=document.getElementById("bannerFile").files[0]||null;
+
+btn.disabled=true;
+msg.textContent="Saving settings and uploading images...";
+
+try{
+let logoUrl=currentSettings.logo_url;
+let bannerUrl=currentSettings.banner_url;
+
+if(logoFile){
+logoUrl=await uploadSettingImage(logoFile,"logo");
+}
+if(bannerFile){
+bannerUrl=await uploadSettingImage(bannerFile,"banner");
+}
+
+const values={
+delivery_fee:deliveryFee,
+free_delivery_minimum:freeMinimum,
+logo_url:logoUrl,
+banner_url:bannerUrl,
+updated_at:new Date().toISOString()
+};
+
+const {data,error}=await db.from("site_settings")
+.update(values).eq("id",1).select();
+
+if(error)throw error;
+if(!data||!data.length){
+throw new Error("Settings were not updated. Check admin permissions.");
+}
+
+currentSettings={logo_url:logoUrl,banner_url:bannerUrl};
+
+document.getElementById("logoFile").value="";
+document.getElementById("bannerFile").value="";
+
+msg.textContent="✅ Settings saved successfully!";
+}catch(e){
+msg.textContent="Error: "+e.message;
+}finally{
+btn.disabled=false;
+}
 }
 
 checkSession();
