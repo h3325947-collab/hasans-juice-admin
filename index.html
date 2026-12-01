@@ -76,6 +76,7 @@ h3{margin-top:0}
 <button id="ordersTab" class="active" onclick="showTab('orders')">📦 Orders</button>
 <button id="productsTab" onclick="showTab('products')">🥤 Products</button>
 <button id="settingsTab" onclick="showTab('settings')">⚙️ Settings</button>
+<button id="bannersTab" onclick="showTab('banners')">🖼️ Banners</button>
 </div>
 
 <section id="ordersSection">
@@ -144,6 +145,32 @@ h3{margin-top:0}
 </div>
 </section>
 
+<section id="bannersSection" class="hidden">
+<div class="card">
+ <div class="top"><h3>🖼️ Banner Management</h3><button onclick="loadBanners()">↻ Refresh</button></div>
+ <p class="muted">Create multiple full-width hero banners. Leave any text field empty to hide that text on the customer website. Images are displayed as the banner background.</p>
+ <button onclick="newBanner()">➕ Add New Banner</button><div id="bannerMsg" class="muted"></div>
+</div>
+<div id="bannerForm" class="card hidden">
+ <h3 id="bannerFormTitle">Add Banner</h3>
+ <label class="muted">Banner Image (JPG, PNG, WEBP · max 5 MB)</label><input id="bImage" type="file" accept="image/jpeg,image/png,image/webp">
+ <img id="bPreview" class="setting-preview" alt="Banner preview">
+ <label>Heading (English) — optional</label><input id="bTitleEn" maxlength="180">
+ <label>Heading (বাংলা) — optional</label><input id="bTitleBn" maxlength="180">
+ <label>Description (English) — optional</label><textarea id="bDescEn" maxlength="500"></textarea>
+ <label>Description (বাংলা) — optional</label><textarea id="bDescBn" maxlength="500"></textarea>
+ <label>Button Text (English) — optional</label><input id="bButtonEn" maxlength="60">
+ <label>Button Text (বাংলা) — optional</label><input id="bButtonBn" maxlength="60">
+ <label>Button Link (optional; default #menu)</label><input id="bButtonUrl" placeholder="#menu or https://example.com">
+ <label>Display Order (smaller number appears first)</label><input id="bOrder" type="number" min="0" step="1" value="0">
+ <label><input id="bActive" type="checkbox" checked style="width:auto;margin-right:8px">Active — show on customer website</label>
+ <p class="muted">Leave heading, description or button text empty to hide it. You can use an image with no text.</p>
+ <p id="bannerFormMsg" class="muted"></p>
+ <button id="saveBannerBtn" onclick="saveBanner()">💾 Save Banner</button><button class="gray" onclick="closeBannerForm()">Close</button>
+</div>
+<div class="card"><h3>All Banners</h3><div id="bannerList">Open Banners tab to load.</div></div>
+</section>
+
 <section id="settingsSection" class="hidden">
 <div class="card">
 <h3>⚙️ Website Settings</h3>
@@ -154,13 +181,6 @@ h3{margin-top:0}
 <p class="muted">Upload your shop logo (JPG, PNG or WEBP).</p>
 <img id="logoPreview" class="setting-preview" alt="Logo preview">
 <input id="logoFile" type="file" accept="image/jpeg,image/png,image/webp">
-</div>
-
-<div class="setting-group">
-<h3>🎨 Website Banner</h3>
-<p class="muted">Upload the banner image for your customer website.</p>
-<img id="bannerPreview" class="setting-preview" alt="Banner preview">
-<input id="bannerFile" type="file" accept="image/jpeg,image/png,image/webp">
 </div>
 
 <div class="setting-group">
@@ -194,7 +214,7 @@ let allProducts=[];
 let editingId=null;
 let currentImage="";
 let selectedFile=null;
-let currentSettings={logo_url:null,banner_url:null};
+let currentSettings={logo_url:null};
 
 function safe(v){
 return String(v??"").replace(/[&<>"']/g,c=>({
@@ -249,13 +269,16 @@ function showTab(tab){
 document.getElementById("ordersSection").classList.toggle("hidden",tab!=="orders");
 document.getElementById("productsSection").classList.toggle("hidden",tab!=="products");
 document.getElementById("settingsSection").classList.toggle("hidden",tab!=="settings");
+document.getElementById("bannersSection").classList.toggle("hidden",tab!=="banners");
 
 document.getElementById("ordersTab").classList.toggle("active",tab==="orders");
 document.getElementById("productsTab").classList.toggle("active",tab==="products");
 document.getElementById("settingsTab").classList.toggle("active",tab==="settings");
+document.getElementById("bannersTab").classList.toggle("active",tab==="banners");
 
 if(tab==="products")loadProducts();
 if(tab==="settings")loadSettings();
+if(tab==="banners")loadBanners();
 }
 
 // ORDERS
@@ -487,6 +510,81 @@ if(error){alert("Update failed: "+error.message);return;}
 loadProducts();
 }
 
+// BANNER MANAGEMENT
+let allBanners=[],editingBannerId=null,currentBannerImage="";
+function newBanner(){
+ editingBannerId=null;currentBannerImage="";
+ document.getElementById("bannerFormTitle").textContent="Add New Banner";
+ ["bTitleEn","bTitleBn","bDescEn","bDescBn","bButtonEn","bButtonBn","bButtonUrl"].forEach(id=>document.getElementById(id).value="");
+ document.getElementById("bOrder").value=String(allBanners.length);
+ document.getElementById("bActive").checked=true;document.getElementById("bImage").value="";
+ setPreview("bPreview","");document.getElementById("bannerFormMsg").textContent="";
+ document.getElementById("bannerForm").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"});
+}
+function closeBannerForm(){document.getElementById("bannerForm").classList.add("hidden");}
+document.getElementById("bImage").addEventListener("change",()=>{
+ const f=document.getElementById("bImage").files[0];if(!f)return;
+ const p=document.getElementById("bPreview");p.src=URL.createObjectURL(f);p.style.display="block";
+});
+async function loadBanners(){
+ const box=document.getElementById("bannerList");box.textContent="Loading banners...";
+ try{
+  const {data,error}=await db.from("banner_slides").select("*").order("sort_order",{ascending:true}).order("created_at",{ascending:true});
+  if(error)throw error;allBanners=data||[];
+  if(!allBanners.length){box.innerHTML="<p class='muted'>No banners yet. Add your first banner.</p>";return;}
+  box.innerHTML=allBanners.map(b=>`<div class="product">
+   ${b.image_url?`<img src="${safe(b.image_url)}" alt="">`:""}
+   <div class="product-info"><b>${safe(b.title_en||b.title_bn||"Image-only banner")}</b>
+   <p class="muted">Order: ${safe(b.sort_order)} · ${b.is_active?"Active":"Inactive"}</p>
+   <p class="muted">${safe((b.description_en||b.description_bn||"").slice(0,100))}</p></div>
+   <div><button onclick="editBanner('${safe(b.id)}')">Edit</button>
+   <button class="gray" onclick="toggleBanner('${safe(b.id)}',${!b.is_active})">${b.is_active?"Disable":"Enable"}</button>
+   <button class="cancel" onclick="deleteBanner('${safe(b.id)}')">Delete</button></div>
+  </div>`).join("");
+ }catch(e){box.innerHTML="<p class='danger'>Could not load banners: "+safe(e.message)+"</p>";}
+}
+function editBanner(id){
+ const b=allBanners.find(x=>x.id===id);if(!b)return;
+ editingBannerId=id;currentBannerImage=b.image_url||"";
+ document.getElementById("bannerFormTitle").textContent="Edit Banner";
+ document.getElementById("bTitleEn").value=b.title_en||"";document.getElementById("bTitleBn").value=b.title_bn||"";
+ document.getElementById("bDescEn").value=b.description_en||"";document.getElementById("bDescBn").value=b.description_bn||"";
+ document.getElementById("bButtonEn").value=b.button_text_en||"";document.getElementById("bButtonBn").value=b.button_text_bn||"";
+ document.getElementById("bButtonUrl").value=b.button_url||"";document.getElementById("bOrder").value=b.sort_order??0;
+ document.getElementById("bActive").checked=!!b.is_active;document.getElementById("bImage").value="";
+ setPreview("bPreview",currentBannerImage);document.getElementById("bannerFormMsg").textContent="";
+ document.getElementById("bannerForm").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"});
+}
+async function saveBanner(){
+ const msg=document.getElementById("bannerFormMsg"),btn=document.getElementById("saveBannerBtn");
+ const file=document.getElementById("bImage").files[0]||null,order=Number(document.getElementById("bOrder").value);
+ if(!Number.isInteger(order)||order<0){msg.textContent="Display order must be a whole number 0 or greater.";return;}
+ if(!currentBannerImage&&!file){msg.textContent="Please upload a banner image.";return;}
+ btn.disabled=true;msg.textContent="Uploading and saving banner...";
+ try{
+  let imageUrl=currentBannerImage;if(file)imageUrl=await uploadSettingImage(file,"hero-banner");
+  const values={
+   image_url:imageUrl,title_en:document.getElementById("bTitleEn").value.trim(),title_bn:document.getElementById("bTitleBn").value.trim(),
+   description_en:document.getElementById("bDescEn").value.trim(),description_bn:document.getElementById("bDescBn").value.trim(),
+   button_text_en:document.getElementById("bButtonEn").value.trim(),button_text_bn:document.getElementById("bButtonBn").value.trim(),
+   button_url:document.getElementById("bButtonUrl").value.trim()||"#menu",sort_order:order,
+   is_active:document.getElementById("bActive").checked,updated_at:new Date().toISOString()
+  };
+  const result=editingBannerId?await db.from("banner_slides").update(values).eq("id",editingBannerId):await db.from("banner_slides").insert(values);
+  if(result.error)throw result.error;
+  msg.textContent="Banner saved successfully!";await loadBanners();setTimeout(closeBannerForm,500);
+ }catch(e){msg.textContent="Error: "+e.message;}finally{btn.disabled=false;}
+}
+async function toggleBanner(id,active){
+ const {error}=await db.from("banner_slides").update({is_active:active,updated_at:new Date().toISOString()}).eq("id",id);
+ if(error){alert("Update failed: "+error.message);return;}loadBanners();
+}
+async function deleteBanner(id){
+ if(!confirm("Delete this banner? This cannot be undone."))return;
+ const {error}=await db.from("banner_slides").delete().eq("id",id);
+ if(error){alert("Delete failed: "+error.message);return;}loadBanners();
+}
+
 // SETTINGS
 async function loadSettings(){
 const msg=document.getElementById("settingsMsg");
@@ -499,19 +597,14 @@ const {data,error}=await db.from("site_settings")
 if(error)throw error;
 if(!data)throw new Error("Settings row not found.");
 
-currentSettings={
-logo_url:data.logo_url||null,
-banner_url:data.banner_url||null
-};
+currentSettings={logo_url:data.logo_url||null};
 
 document.getElementById("deliveryFee").value=data.delivery_fee??20;
 document.getElementById("freeMinimum").value=data.free_delivery_minimum??800;
 
 setPreview("logoPreview",currentSettings.logo_url);
-setPreview("bannerPreview",currentSettings.banner_url);
 
 document.getElementById("logoFile").value="";
-document.getElementById("bannerFile").value="";
 msg.textContent="Settings loaded successfully.";
 }catch(e){
 msg.textContent="Error loading settings: "+e.message;
@@ -539,10 +632,6 @@ preview.style.display="block";
 
 document.getElementById("logoFile").addEventListener("change",()=>{
 previewSettingFile("logoFile","logoPreview");
-});
-
-document.getElementById("bannerFile").addEventListener("change",()=>{
-previewSettingFile("bannerFile","bannerPreview");
 });
 
 async function uploadSettingImage(file,folder){
@@ -585,27 +674,17 @@ return;
 }
 
 const logoFile=document.getElementById("logoFile").files[0]||null;
-const bannerFile=document.getElementById("bannerFile").files[0]||null;
-
 btn.disabled=true;
 msg.textContent="Saving settings and uploading images...";
 
 try{
 let logoUrl=currentSettings.logo_url;
-let bannerUrl=currentSettings.banner_url;
-
-if(logoFile){
-logoUrl=await uploadSettingImage(logoFile,"logo");
-}
-if(bannerFile){
-bannerUrl=await uploadSettingImage(bannerFile,"banner");
-}
+if(logoFile)logoUrl=await uploadSettingImage(logoFile,"logo");
 
 const values={
 delivery_fee:deliveryFee,
 free_delivery_minimum:freeMinimum,
 logo_url:logoUrl,
-banner_url:bannerUrl,
 updated_at:new Date().toISOString()
 };
 
@@ -617,10 +696,9 @@ if(!data||!data.length){
 throw new Error("Settings were not updated. Check admin permissions.");
 }
 
-currentSettings={logo_url:logoUrl,banner_url:bannerUrl};
+currentSettings={logo_url:logoUrl};
 
 document.getElementById("logoFile").value="";
-document.getElementById("bannerFile").value="";
 
 msg.textContent="✅ Settings saved successfully!";
 }catch(e){
